@@ -29,3 +29,11 @@ Thumbs.db
 **/android/key.properties
 **/android/**/*.keystore
 **/android/**/*.jks
+
+# Локальные данные
+data/
+**/data/
+library.json
+library.csv
+library.json.bak
+*.tmp

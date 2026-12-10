@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:book_shelf/models/book.dart';
 import 'package:book_shelf/models/library.dart';
 import 'package:book_shelf/models/library_storage.dart';
 import 'package:book_shelf/models/reading_status.dart';
+import 'package:book_shelf/services/open_library_service.dart';
 
 const Map<int, String> _cp866ToUnicode = {
   0x80: 'А',
@@ -99,14 +101,6 @@ String? _readLine(String prompt) {
   }
 }
 
-class LibraryFormatException implements Exception {
-  final String message;
-  final int line;
-  LibraryFormatException(this.message, this.line);
-  @override
-  String toString() => 'Ошибка в строке $line: $message';
-}
-
 void main(List<String> args) async {
   String dataDir = 'data';
   bool exportCsvFlag = false;
@@ -136,6 +130,7 @@ void main(List<String> args) async {
 
   final storage = LibraryStorage(dataDir);
   final lib = Library<Book>();
+  final openLibraryService = OpenLibraryService();
 
   try {
     print('Загрузка каталога из $dataDir...');
@@ -158,6 +153,7 @@ void main(List<String> args) async {
   if (exportCsvFlag) {
     await storage.exportCsv(lib.items);
     print('Экспорт в CSV завершен.');
+    openLibraryService.dispose();
     return;
   }
 
@@ -172,12 +168,14 @@ void main(List<String> args) async {
     } on FileSystemException catch (e) {
       print('Ошибка чтения CSV: ${e.message}');
     }
+    openLibraryService.dispose();
     return;
   }
 
   if (statsFlag) {
     print('Всего книг: ${lib.count}');
     print('Жанры: ${lib.countByGenre()}');
+    openLibraryService.dispose();
     return;
   }
 
@@ -193,13 +191,15 @@ void main(List<String> args) async {
     print('8. Экспорт в CSV');
     print('9. Импорт из CSV');
     print('10. Резервная копия');
-    print('11. Выход');
+    print('11. Поиск в Open Library');
+    print('12. Выход');
 
     final line = _readLine('> ');
 
     if (line == null) {
       print('\n[Завершение ввода. Сохранение и выход.]');
       await storage.save(lib.items);
+      openLibraryService.dispose();
       break;
     }
 
@@ -422,6 +422,66 @@ void main(List<String> args) async {
         break;
 
       case '11':
+        final query = _readLine('Введите запрос для Open Library: ');
+        if (query == null || query.isEmpty) {
+          break;
+        }
+
+        stdout.write('Ожидание ответа от Open Library');
+        final timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+          stdout.write('.');
+        });
+
+        try {
+          final found = await openLibraryService.search(query);
+          timer.cancel();
+          print('\nНайдено книг: ${found.length}');
+
+          if (found.isEmpty) {
+            break;
+          }
+
+          for (var i = 0; i < found.length; i++) {
+            final b = found[i];
+            print('${i + 1}. ${b.title} — ${b.author} (${b.year})');
+            if (b.coverUrl != null) {
+              print('   Обложка: ${b.coverUrl}');
+            }
+          }
+
+          final choiceStr =
+              _readLine('\nВведите номер книги для добавления (0 - отмена): ');
+          if (choiceStr == null) break;
+
+          final choice = int.tryParse(choiceStr) ?? 0;
+          if (choice > 0 && choice <= found.length) {
+            final selectedBook = found[choice - 1];
+            lib.add(selectedBook);
+            await storage.save(lib.items);
+            print('Книга «${selectedBook.title}» добавлена в каталог!');
+          } else {
+            print('Отменено.');
+          }
+        } on SocketException {
+          timer.cancel();
+          print('\nНет соединения с сетью. Работаем с локальным каталогом.');
+        } on TimeoutException {
+          timer.cancel();
+          print('\nСервис не ответил за 10 секунд. Повторите попытку позже.');
+        } on FormatException {
+          timer.cancel();
+          print('\nСервис вернул данные в неожиданном формате.');
+        } on HttpException catch (e) {
+          timer.cancel();
+          print('\nОшибка сервиса: ${e.message}');
+        } catch (e) {
+          timer.cancel();
+          print('\nНеизвестная ошибка: $e');
+        }
+        break;
+
+      case '12':
+        openLibraryService.dispose();
         await storage.save(lib.items);
         print('Сохранено записей: ${lib.count}');
         return;

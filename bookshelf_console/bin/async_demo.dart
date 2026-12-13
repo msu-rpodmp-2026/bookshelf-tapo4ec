@@ -42,6 +42,23 @@ void main() async {
   } on TimeoutException {
     print('Задача прервана по тайм-ауту (прошло 2 секунды).');
   }
+  print('\n--- Задание 2 (доп): Future.any ---');
+  // Future.any возвращает результат ТОЛЬКО первой завершившейся задачи
+  final winner = await Future.any([
+    slowTask('Быстрая задача', 1), // Завершится через 1 сек
+    slowTask('Медленная задача', 3), // Завершится через 3 сек
+  ]);
+  print('Future.any вернул результат от: $winner');
+
+  print('\n--- Задание 2 (доп): Забытый await ---');
+  // Без await мы просто запускаем Future, но не ждем его завершения
+  slowTask('Задача без await', 2);
+  print('Этот текст выведется СРАЗУ, не дожидаясь завершения slowTask!');
+  print(
+      '(Смотрим в консоль: сообщение "Выполнено: Задача без await" появится только через 2 секунды)');
+
+  // Ждем немного, чтобы фоновые задачи успели завершиться перед выходом
+  await Future.delayed(const Duration(seconds: 4));
 }
 
 Future<String> slowTask(String name, int seconds) async {
